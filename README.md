@@ -144,8 +144,3 @@ Use either an array or `{ "cases": [...] }`:
 npm run build
 node dist/main.js <command>
 ```
-
-## Privacy and Data
-
-- Notes are stored locally in `smart-notes.db` by default
-- `.env` should remain private and never be committed with real keys
