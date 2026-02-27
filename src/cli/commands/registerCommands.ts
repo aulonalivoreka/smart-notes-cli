@@ -24,7 +24,7 @@ export function buildProgram(deps: CliDeps): Command {
   program
     .name("smart-notes")
     .description("Personal notes CLI")
-    .version("0.4.0");
+    .version("0.5.0");
 
   program
     .command("add")

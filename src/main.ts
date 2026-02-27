@@ -1,3 +1,4 @@
+import OpenAI from "openai";
 import { AddNoteUseCase } from "./app/usecases/AddNoteUseCase";
 import { AskQuestionUseCase } from "./app/usecases/AskQuestionUseCase";
 import { DeleteNoteUseCase } from "./app/usecases/DeleteNoteUseCase";
@@ -11,6 +12,8 @@ import { openDatabase } from "./infra/db/sqlite";
 import { DeterministicEmbeddingService } from "./infra/indexing/DeterministicEmbeddingService";
 import { SimpleChunker } from "./infra/indexing/SimpleChunker";
 import { LocalGroundedChatService } from "./infra/llm/LocalGroundedChatService";
+import { OpenAIChatService } from "./infra/openai/OpenAIChatService";
+import { OpenAIEmbeddingService } from "./infra/openai/OpenAIEmbeddingService";
 import { SqliteNoteRepository } from "./infra/repositories/SqliteNoteRepository";
 import { loadConfig } from "./shared/config/env";
 import { AppError } from "./shared/errors/AppError";
@@ -22,8 +25,7 @@ async function bootstrap(): Promise<void> {
   await noteRepository.init();
 
   const chunker = new SimpleChunker();
-  const embeddingService = new DeterministicEmbeddingService();
-  const chatService = new LocalGroundedChatService();
+  const { embeddingService, chatService } = buildAiServices(config);
   const indexNoteUseCase = new IndexNoteUseCase(chunker, embeddingService, noteRepository);
   const searchNotesUseCase = new SearchNotesUseCase(embeddingService, noteRepository);
 
@@ -54,3 +56,21 @@ bootstrap().catch((error: unknown) => {
   console.error("Unexpected error:", error);
   process.exit(1);
 });
+
+function buildAiServices(config: ReturnType<typeof loadConfig>) {
+  if (config.provider === "local") {
+    return {
+      embeddingService: new DeterministicEmbeddingService(),
+      chatService: new LocalGroundedChatService()
+    };
+  }
+
+  const client = new OpenAI({
+    apiKey: config.openaiApiKey
+  });
+
+  return {
+    embeddingService: new OpenAIEmbeddingService(client, config.openaiEmbeddingModel),
+    chatService: new OpenAIChatService(client, config.openaiChatModel)
+  };
+}
