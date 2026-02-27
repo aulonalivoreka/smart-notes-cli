@@ -18,6 +18,9 @@ export class AskQuestionUseCase {
   async execute(input: {
     question: string;
     topK: number;
+    minScore?: number;
+    dedupByNote?: boolean;
+    onRetrieved?: (sources: RetrievedChunk[]) => void | Promise<void>;
     onToken: (token: string) => void | Promise<void>;
   }): Promise<AskQuestionResult> {
     const question = input.question.trim();
@@ -27,13 +30,19 @@ export class AskQuestionUseCase {
 
     const search = await this.searchNotesUseCase.execute({
       query: question,
-      topK: input.topK
+      topK: input.topK,
+      minScore: input.minScore,
+      dedupByNote: input.dedupByNote
     });
 
     const { systemPrompt, userPrompt } = buildGroundedMessages({
       question,
       matches: search.matches
     });
+
+    if (input.onRetrieved) {
+      await input.onRetrieved(search.matches);
+    }
 
     await this.chatService.streamResponse({
       messages: [

@@ -19,8 +19,9 @@ npm run dev -- list
 npm run dev -- view 1
 npm run dev -- reindex
 npm run dev -- reindex --note-id 1
-npm run dev -- search "what did I write about SQL?" -k 3
-npm run dev -- ask "what did I write about SQL work?" -k 3
+npm run dev -- search "what did I write about SQL?" -k 3 --min-score 0.2
+npm run dev -- search "what did I write about SQL?" -k 5 --no-dedup-by-note
+npm run dev -- ask "what did I write about SQL work?" -k 3 --show-context --min-score 0.2
 npm run dev -- delete 1
 ```
 
@@ -57,6 +58,10 @@ npm run dev -- delete 1
 - Real OpenAI embeddings for note chunks and user queries.
 - Real OpenAI streamed chat generation for `ask`.
 - Provider-based wiring (`openai` or `local`) without changing use cases.
+- Retrieval controls:
+  - `minScore` filtering (default `0.15`)
+  - per-note dedup enabled by default
+  - optional context preview via `ask --show-context`
 
 ## Architecture
 

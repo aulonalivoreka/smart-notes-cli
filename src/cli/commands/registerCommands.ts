@@ -6,7 +6,13 @@ import { ListNotesUseCase } from "../../app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "../../app/usecases/ReindexNotesUseCase";
 import { SearchNotesUseCase } from "../../app/usecases/SearchNotesUseCase";
 import { ViewNoteUseCase } from "../../app/usecases/ViewNoteUseCase";
-import { printNoteDetail, printNoteList, printSearchResults, printSources } from "../ui/print";
+import {
+  printContext,
+  printNoteDetail,
+  printNoteList,
+  printSearchResults,
+  printSources
+} from "../ui/print";
 
 export interface CliDeps {
   addNoteUseCase: AddNoteUseCase;
@@ -97,9 +103,17 @@ export function buildProgram(deps: CliDeps): Command {
     .description("Semantic search over indexed note chunks")
     .argument("<query>", "Natural language query")
     .option("-k, --top-k <number>", "How many results to return", "5")
-    .action(async (query: string, opts: { topK: string }) => {
+    .option("--min-score <number>", "Minimum cosine similarity score", "0.15")
+    .option("--no-dedup-by-note", "Disable one-result-per-note deduplication")
+    .action(async (query: string, opts: { topK: string; minScore: string; dedupByNote: boolean }) => {
       const topK = parsePositiveInt(opts.topK, "top-k");
-      const result = await deps.searchNotesUseCase.execute({ query, topK });
+      const minScore = parseScore(opts.minScore, "min-score");
+      const result = await deps.searchNotesUseCase.execute({
+        query,
+        topK,
+        minScore,
+        dedupByNote: opts.dedupByNote
+      });
       printSearchResults(result.query, result.matches);
     });
 
@@ -108,11 +122,28 @@ export function buildProgram(deps: CliDeps): Command {
     .description("Ask a grounded question over your notes")
     .argument("<question>", "Natural language question")
     .option("-k, --top-k <number>", "How many chunks to retrieve", "5")
-    .action(async (question: string, opts: { topK: string }) => {
+    .option("--min-score <number>", "Minimum cosine similarity score", "0.15")
+    .option("--no-dedup-by-note", "Disable one-result-per-note deduplication")
+    .option("--show-context", "Print retrieved context before generating answer", false)
+    .action(
+      async (question: string, opts: {
+        topK: string;
+        minScore: string;
+        dedupByNote: boolean;
+        showContext: boolean;
+      }) => {
       const topK = parsePositiveInt(opts.topK, "top-k");
+      const minScore = parseScore(opts.minScore, "min-score");
       const result = await deps.askQuestionUseCase.execute({
         question,
         topK,
+        minScore,
+        dedupByNote: opts.dedupByNote,
+        onRetrieved: (sources) => {
+          if (opts.showContext) {
+            printContext(sources);
+          }
+        },
         onToken: (token) => {
           process.stdout.write(token);
         }
@@ -120,9 +151,18 @@ export function buildProgram(deps: CliDeps): Command {
 
       process.stdout.write("\n");
       printSources(result.sources);
-    });
+      }
+    );
 
   return program;
+}
+
+function parseScore(raw: string, label: string): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < -1 || value > 1) {
+    throw new Error(`Invalid ${label}: ${raw}. Expected number between -1 and 1.`);
+  }
+  return value;
 }
 
 function parsePositiveInt(raw: string, label: string): number {
