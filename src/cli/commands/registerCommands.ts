@@ -1,6 +1,12 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { Command } from "commander";
 import { AddNoteUseCase } from "../../app/usecases/AddNoteUseCase";
 import { AskQuestionUseCase } from "../../app/usecases/AskQuestionUseCase";
+import {
+  EvalCaseInput,
+  EvaluateRetrievalUseCase
+} from "../../app/usecases/EvaluateRetrievalUseCase";
 import { DeleteNoteUseCase } from "../../app/usecases/DeleteNoteUseCase";
 import { ListNotesUseCase } from "../../app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "../../app/usecases/ReindexNotesUseCase";
@@ -17,6 +23,7 @@ import {
 export interface CliDeps {
   addNoteUseCase: AddNoteUseCase;
   askQuestionUseCase: AskQuestionUseCase;
+  evaluateRetrievalUseCase: EvaluateRetrievalUseCase;
   listNotesUseCase: ListNotesUseCase;
   viewNoteUseCase: ViewNoteUseCase;
   deleteNoteUseCase: DeleteNoteUseCase;
@@ -27,10 +34,7 @@ export interface CliDeps {
 export function buildProgram(deps: CliDeps): Command {
   const program = new Command();
 
-  program
-    .name("smart-notes")
-    .description("Personal notes CLI")
-    .version("0.5.0");
+  program.name("smart-notes").description("Personal notes CLI").version("0.5.0");
 
   program
     .command("add")
@@ -105,17 +109,38 @@ export function buildProgram(deps: CliDeps): Command {
     .option("-k, --top-k <number>", "How many results to return", "5")
     .option("--min-score <number>", "Minimum cosine similarity score", "0.15")
     .option("--no-dedup-by-note", "Disable one-result-per-note deduplication")
-    .action(async (query: string, opts: { topK: string; minScore: string; dedupByNote: boolean }) => {
-      const topK = parsePositiveInt(opts.topK, "top-k");
-      const minScore = parseScore(opts.minScore, "min-score");
-      const result = await deps.searchNotesUseCase.execute({
-        query,
-        topK,
-        minScore,
-        dedupByNote: opts.dedupByNote
-      });
-      printSearchResults(result.query, result.matches);
-    });
+    .option("--json", "Output JSON", false)
+    .action(
+      async (
+        query: string,
+        opts: { topK: string; minScore: string; dedupByNote: boolean; json: boolean }
+      ) => {
+        const topK = parsePositiveInt(opts.topK, "top-k");
+        const minScore = parseScore(opts.minScore, "min-score");
+        const result = await deps.searchNotesUseCase.execute({
+          query,
+          topK,
+          minScore,
+          dedupByNote: opts.dedupByNote
+        });
+
+        if (opts.json) {
+          console.log(
+            JSON.stringify(
+              {
+                type: "search_result",
+                ...result
+              },
+              null,
+              2
+            )
+          );
+          return;
+        }
+
+        printSearchResults(result.query, result.matches);
+      }
+    );
 
   program
     .command("ask")
@@ -125,36 +150,163 @@ export function buildProgram(deps: CliDeps): Command {
     .option("--min-score <number>", "Minimum cosine similarity score", "0.15")
     .option("--no-dedup-by-note", "Disable one-result-per-note deduplication")
     .option("--show-context", "Print retrieved context before generating answer", false)
+    .option("--json", "Output JSON", false)
     .action(
-      async (question: string, opts: {
+      async (
+        question: string,
+        opts: {
+          topK: string;
+          minScore: string;
+          dedupByNote: boolean;
+          showContext: boolean;
+          json: boolean;
+        }
+      ) => {
+        const topK = parsePositiveInt(opts.topK, "top-k");
+        const minScore = parseScore(opts.minScore, "min-score");
+        let answerText = "";
+
+        const result = await deps.askQuestionUseCase.execute({
+          question,
+          topK,
+          minScore,
+          dedupByNote: opts.dedupByNote,
+          onRetrieved: (sources) => {
+            if (opts.showContext && !opts.json) {
+              printContext(sources);
+            }
+          },
+          onToken: (token) => {
+            answerText += token;
+            if (!opts.json) {
+              process.stdout.write(token);
+            }
+          }
+        });
+
+        if (opts.json) {
+          console.log(
+            JSON.stringify(
+              {
+                type: "ask_result",
+                question: result.question,
+                answer: answerText,
+                topK,
+                minScore,
+                dedupByNote: opts.dedupByNote,
+                sources: result.sources
+              },
+              null,
+              2
+            )
+          );
+          return;
+        }
+
+        process.stdout.write("\n");
+        printSources(result.sources);
+      }
+    );
+
+  program
+    .command("eval")
+    .description("Evaluate retrieval quality from a JSON dataset")
+    .option("-f, --file <path>", "Eval dataset path", "eval/eval-set.json")
+    .option("-k, --top-k <number>", "Top-k retrieval depth", "5")
+    .option("--min-score <number>", "Minimum cosine similarity score", "0.15")
+    .option("--no-dedup-by-note", "Disable one-result-per-note deduplication")
+    .option("--json", "Output JSON", false)
+    .action(
+      async (opts: {
+        file: string;
         topK: string;
         minScore: string;
         dedupByNote: boolean;
-        showContext: boolean;
+        json: boolean;
       }) => {
-      const topK = parsePositiveInt(opts.topK, "top-k");
-      const minScore = parseScore(opts.minScore, "min-score");
-      const result = await deps.askQuestionUseCase.execute({
-        question,
-        topK,
-        minScore,
-        dedupByNote: opts.dedupByNote,
-        onRetrieved: (sources) => {
-          if (opts.showContext) {
-            printContext(sources);
-          }
-        },
-        onToken: (token) => {
-          process.stdout.write(token);
-        }
-      });
+        const topK = parsePositiveInt(opts.topK, "top-k");
+        const minScore = parseScore(opts.minScore, "min-score");
+        const cases = await loadEvalCases(opts.file);
+        const result = await deps.evaluateRetrievalUseCase.execute({
+          cases,
+          topK,
+          minScore,
+          dedupByNote: opts.dedupByNote
+        });
 
-      process.stdout.write("\n");
-      printSources(result.sources);
+        if (opts.json) {
+          console.log(
+            JSON.stringify(
+              {
+                type: "eval_result",
+                ...result
+              },
+              null,
+              2
+            )
+          );
+          return;
+        }
+
+        console.log(`Cases: ${result.totalCases}`);
+        console.log(`hit@${result.topK}: ${result.hitAtK.toFixed(4)}`);
+        console.log(`MRR: ${result.meanReciprocalRank.toFixed(4)}`);
       }
     );
 
   return program;
+}
+
+async function loadEvalCases(filePathInput: string): Promise<EvalCaseInput[]> {
+  const filePath = path.resolve(process.cwd(), filePathInput);
+  const raw = await readFile(filePath, "utf8");
+  const parsed = JSON.parse(raw) as unknown;
+
+  const rawCases = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { cases?: unknown }).cases)
+      ? (parsed as { cases: unknown[] }).cases
+      : null;
+
+  if (!rawCases) {
+    throw new Error("Invalid eval file format. Use an array or { \"cases\": [...] }.");
+  }
+
+  return rawCases.map((item, index) => toEvalCase(item, index));
+}
+
+function toEvalCase(item: unknown, index: number): EvalCaseInput {
+  if (typeof item !== "object" || item === null) {
+    throw new Error(`Invalid eval case at index ${index}`);
+  }
+
+  const candidate = item as {
+    id?: unknown;
+    query?: unknown;
+    expectedNoteIds?: unknown;
+  };
+
+  if (typeof candidate.query !== "string" || candidate.query.trim().length === 0) {
+    throw new Error(`Eval case ${index} is missing a valid 'query'`);
+  }
+
+  if (!Array.isArray(candidate.expectedNoteIds)) {
+    throw new Error(`Eval case ${index} is missing 'expectedNoteIds' array`);
+  }
+
+  const expectedNoteIds = candidate.expectedNoteIds
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0);
+
+  if (expectedNoteIds.length === 0) {
+    throw new Error(`Eval case ${index} must include at least one positive note id`);
+  }
+
+  return {
+    id: typeof candidate.id === "string" ? candidate.id : undefined,
+    query: candidate.query.trim(),
+    expectedNoteIds
+  };
 }
 
 function parseScore(raw: string, label: string): number {

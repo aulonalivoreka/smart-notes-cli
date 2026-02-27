@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { AddNoteUseCase } from "./app/usecases/AddNoteUseCase";
 import { AskQuestionUseCase } from "./app/usecases/AskQuestionUseCase";
 import { DeleteNoteUseCase } from "./app/usecases/DeleteNoteUseCase";
+import { EvaluateRetrievalUseCase } from "./app/usecases/EvaluateRetrievalUseCase";
 import { IndexNoteUseCase } from "./app/usecases/IndexNoteUseCase";
 import { ListNotesUseCase } from "./app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "./app/usecases/ReindexNotesUseCase";
@@ -32,6 +33,7 @@ async function bootstrap(): Promise<void> {
   const program = buildProgram({
     addNoteUseCase: new AddNoteUseCase(noteRepository, indexNoteUseCase),
     askQuestionUseCase: new AskQuestionUseCase(searchNotesUseCase, chatService),
+    evaluateRetrievalUseCase: new EvaluateRetrievalUseCase(searchNotesUseCase),
     listNotesUseCase: new ListNotesUseCase(noteRepository),
     viewNoteUseCase: new ViewNoteUseCase(noteRepository),
     deleteNoteUseCase: new DeleteNoteUseCase(noteRepository),

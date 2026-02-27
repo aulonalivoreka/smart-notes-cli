@@ -22,6 +22,9 @@ npm run dev -- reindex --note-id 1
 npm run dev -- search "what did I write about SQL?" -k 3 --min-score 0.2
 npm run dev -- search "what did I write about SQL?" -k 5 --no-dedup-by-note
 npm run dev -- ask "what did I write about SQL work?" -k 3 --show-context --min-score 0.2
+npm run dev -- search "internship sql" -k 3 --json
+npm run dev -- ask "what did I write about internship and sql?" -k 3 --json
+npm run dev -- eval --file eval/eval-set.json -k 3 --json
 npm run dev -- delete 1
 ```
 
@@ -62,6 +65,24 @@ npm run dev -- delete 1
   - `minScore` filtering (default `0.15`)
   - per-note dedup enabled by default
   - optional context preview via `ask --show-context`
+- Structured JSON outputs:
+  - `search --json`
+  - `ask --json`
+- Evaluation harness:
+  - `eval --file <dataset.json>`
+  - aggregate metrics: `hit@k`, `MRR`
+
+## Eval Dataset Format
+
+Use either an array or `{ \"cases\": [...] }` with this shape:
+
+```json
+{
+  "id": "optional-case-id",
+  "query": "what did I write about ...",
+  "expectedNoteIds": [1, 4]
+}
+```
 
 ## Architecture
 

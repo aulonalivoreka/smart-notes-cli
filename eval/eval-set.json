@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "id": "internship-sql",
+      "query": "what did I write about internship and sql",
+      "expectedNoteIds": [3, 4]
+    },
+    {
+      "id": "chunking-rag",
+      "query": "what did I note about chunking in rag",
+      "expectedNoteIds": [2]
+    },
+    {
+      "id": "api-work",
+      "query": "which note mentions api integrations",
+      "expectedNoteIds": [4, 3]
+    }
+  ]
+}
