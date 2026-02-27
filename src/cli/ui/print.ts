@@ -37,3 +37,19 @@ export function printSearchResults(query: string, matches: RetrievedChunk[]): vo
     console.log(`  ${preview}`);
   }
 }
+
+export function printSources(matches: RetrievedChunk[]): void {
+  console.log("");
+  console.log("Sources:");
+
+  if (matches.length === 0) {
+    console.log("- none");
+    return;
+  }
+
+  for (const match of matches) {
+    console.log(
+      `- note#${match.noteId} (${match.noteTitle}) chunk#${match.chunkIndex} score=${match.score.toFixed(4)}`
+    );
+  }
+}

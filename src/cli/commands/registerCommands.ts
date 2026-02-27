@@ -1,14 +1,16 @@
 import { Command } from "commander";
 import { AddNoteUseCase } from "../../app/usecases/AddNoteUseCase";
+import { AskQuestionUseCase } from "../../app/usecases/AskQuestionUseCase";
 import { DeleteNoteUseCase } from "../../app/usecases/DeleteNoteUseCase";
 import { ListNotesUseCase } from "../../app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "../../app/usecases/ReindexNotesUseCase";
 import { SearchNotesUseCase } from "../../app/usecases/SearchNotesUseCase";
 import { ViewNoteUseCase } from "../../app/usecases/ViewNoteUseCase";
-import { printNoteDetail, printNoteList, printSearchResults } from "../ui/print";
+import { printNoteDetail, printNoteList, printSearchResults, printSources } from "../ui/print";
 
 export interface CliDeps {
   addNoteUseCase: AddNoteUseCase;
+  askQuestionUseCase: AskQuestionUseCase;
   listNotesUseCase: ListNotesUseCase;
   viewNoteUseCase: ViewNoteUseCase;
   deleteNoteUseCase: DeleteNoteUseCase;
@@ -22,7 +24,7 @@ export function buildProgram(deps: CliDeps): Command {
   program
     .name("smart-notes")
     .description("Personal notes CLI")
-    .version("0.2.0");
+    .version("0.4.0");
 
   program
     .command("add")
@@ -99,6 +101,25 @@ export function buildProgram(deps: CliDeps): Command {
       const topK = parsePositiveInt(opts.topK, "top-k");
       const result = await deps.searchNotesUseCase.execute({ query, topK });
       printSearchResults(result.query, result.matches);
+    });
+
+  program
+    .command("ask")
+    .description("Ask a grounded question over your notes")
+    .argument("<question>", "Natural language question")
+    .option("-k, --top-k <number>", "How many chunks to retrieve", "5")
+    .action(async (question: string, opts: { topK: string }) => {
+      const topK = parsePositiveInt(opts.topK, "top-k");
+      const result = await deps.askQuestionUseCase.execute({
+        question,
+        topK,
+        onToken: (token) => {
+          process.stdout.write(token);
+        }
+      });
+
+      process.stdout.write("\n");
+      printSources(result.sources);
     });
 
   return program;

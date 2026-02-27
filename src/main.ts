@@ -1,4 +1,5 @@
 import { AddNoteUseCase } from "./app/usecases/AddNoteUseCase";
+import { AskQuestionUseCase } from "./app/usecases/AskQuestionUseCase";
 import { DeleteNoteUseCase } from "./app/usecases/DeleteNoteUseCase";
 import { IndexNoteUseCase } from "./app/usecases/IndexNoteUseCase";
 import { ListNotesUseCase } from "./app/usecases/ListNotesUseCase";
@@ -9,6 +10,7 @@ import { buildProgram } from "./cli/commands/registerCommands";
 import { openDatabase } from "./infra/db/sqlite";
 import { DeterministicEmbeddingService } from "./infra/indexing/DeterministicEmbeddingService";
 import { SimpleChunker } from "./infra/indexing/SimpleChunker";
+import { LocalGroundedChatService } from "./infra/llm/LocalGroundedChatService";
 import { SqliteNoteRepository } from "./infra/repositories/SqliteNoteRepository";
 import { loadConfig } from "./shared/config/env";
 import { AppError } from "./shared/errors/AppError";
@@ -21,15 +23,18 @@ async function bootstrap(): Promise<void> {
 
   const chunker = new SimpleChunker();
   const embeddingService = new DeterministicEmbeddingService();
+  const chatService = new LocalGroundedChatService();
   const indexNoteUseCase = new IndexNoteUseCase(chunker, embeddingService, noteRepository);
+  const searchNotesUseCase = new SearchNotesUseCase(embeddingService, noteRepository);
 
   const program = buildProgram({
     addNoteUseCase: new AddNoteUseCase(noteRepository, indexNoteUseCase),
+    askQuestionUseCase: new AskQuestionUseCase(searchNotesUseCase, chatService),
     listNotesUseCase: new ListNotesUseCase(noteRepository),
     viewNoteUseCase: new ViewNoteUseCase(noteRepository),
     deleteNoteUseCase: new DeleteNoteUseCase(noteRepository),
     reindexNotesUseCase: new ReindexNotesUseCase(noteRepository, indexNoteUseCase),
-    searchNotesUseCase: new SearchNotesUseCase(embeddingService, noteRepository)
+    searchNotesUseCase
   });
 
   await program.parseAsync(process.argv);
