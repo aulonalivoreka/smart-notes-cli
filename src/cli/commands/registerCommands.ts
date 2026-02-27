@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { AddNoteUseCase } from "../../app/usecases/AddNoteUseCase";
 import { DeleteNoteUseCase } from "../../app/usecases/DeleteNoteUseCase";
 import { ListNotesUseCase } from "../../app/usecases/ListNotesUseCase";
+import { ReindexNotesUseCase } from "../../app/usecases/ReindexNotesUseCase";
 import { ViewNoteUseCase } from "../../app/usecases/ViewNoteUseCase";
 import { printNoteDetail, printNoteList } from "../ui/print";
 
@@ -10,6 +11,7 @@ export interface CliDeps {
   listNotesUseCase: ListNotesUseCase;
   viewNoteUseCase: ViewNoteUseCase;
   deleteNoteUseCase: DeleteNoteUseCase;
+  reindexNotesUseCase: ReindexNotesUseCase;
 }
 
 export function buildProgram(deps: CliDeps): Command {
@@ -18,7 +20,7 @@ export function buildProgram(deps: CliDeps): Command {
   program
     .name("smart-notes")
     .description("Personal notes CLI")
-    .version("0.1.0");
+    .version("0.2.0");
 
   program
     .command("add")
@@ -26,11 +28,12 @@ export function buildProgram(deps: CliDeps): Command {
     .requiredOption("-t, --title <title>", "Note title")
     .requiredOption("-c, --content <content>", "Note content")
     .action(async (opts: { title: string; content: string }) => {
-      const note = await deps.addNoteUseCase.execute({
+      const result = await deps.addNoteUseCase.execute({
         title: opts.title,
         content: opts.content
       });
-      console.log(`Created note #${note.id}`);
+
+      console.log(`Created note #${result.note.id} (${result.indexedChunks} chunks indexed)`);
     });
 
   program
@@ -46,7 +49,7 @@ export function buildProgram(deps: CliDeps): Command {
     .description("View one note by id")
     .argument("<id>", "Note id")
     .action(async (idRaw: string) => {
-      const id = Number(idRaw);
+      const id = parseNoteId(idRaw);
       const note = await deps.viewNoteUseCase.execute(id);
 
       if (!note) {
@@ -63,7 +66,7 @@ export function buildProgram(deps: CliDeps): Command {
     .description("Delete one note by id")
     .argument("<id>", "Note id")
     .action(async (idRaw: string) => {
-      const id = Number(idRaw);
+      const id = parseNoteId(idRaw);
       const deleted = await deps.deleteNoteUseCase.execute(id);
 
       if (!deleted) {
@@ -75,5 +78,23 @@ export function buildProgram(deps: CliDeps): Command {
       console.log(`Deleted note #${id}`);
     });
 
+  program
+    .command("reindex")
+    .description("Rebuild chunk + embedding index for notes")
+    .option("--note-id <id>", "Reindex only one note by id")
+    .action(async (opts: { noteId?: string }) => {
+      const targetId = opts.noteId ? parseNoteId(opts.noteId) : undefined;
+      const result = await deps.reindexNotesUseCase.execute(targetId);
+      console.log(`Reindexed ${result.notesIndexed} note(s), ${result.chunksIndexed} chunk(s)`);
+    });
+
   return program;
+}
+
+function parseNoteId(raw: string): number {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`Invalid note id: ${raw}`);
+  }
+  return value;
 }

@@ -1,9 +1,13 @@
 import { AddNoteUseCase } from "./app/usecases/AddNoteUseCase";
 import { DeleteNoteUseCase } from "./app/usecases/DeleteNoteUseCase";
+import { IndexNoteUseCase } from "./app/usecases/IndexNoteUseCase";
 import { ListNotesUseCase } from "./app/usecases/ListNotesUseCase";
+import { ReindexNotesUseCase } from "./app/usecases/ReindexNotesUseCase";
 import { ViewNoteUseCase } from "./app/usecases/ViewNoteUseCase";
 import { buildProgram } from "./cli/commands/registerCommands";
 import { openDatabase } from "./infra/db/sqlite";
+import { DeterministicEmbeddingService } from "./infra/indexing/DeterministicEmbeddingService";
+import { SimpleChunker } from "./infra/indexing/SimpleChunker";
 import { SqliteNoteRepository } from "./infra/repositories/SqliteNoteRepository";
 import { loadConfig } from "./shared/config/env";
 import { AppError } from "./shared/errors/AppError";
@@ -14,11 +18,16 @@ async function bootstrap(): Promise<void> {
   const noteRepository = new SqliteNoteRepository(db);
   await noteRepository.init();
 
+  const chunker = new SimpleChunker();
+  const embeddingService = new DeterministicEmbeddingService();
+  const indexNoteUseCase = new IndexNoteUseCase(chunker, embeddingService, noteRepository);
+
   const program = buildProgram({
-    addNoteUseCase: new AddNoteUseCase(noteRepository),
+    addNoteUseCase: new AddNoteUseCase(noteRepository, indexNoteUseCase),
     listNotesUseCase: new ListNotesUseCase(noteRepository),
     viewNoteUseCase: new ViewNoteUseCase(noteRepository),
-    deleteNoteUseCase: new DeleteNoteUseCase(noteRepository)
+    deleteNoteUseCase: new DeleteNoteUseCase(noteRepository),
+    reindexNotesUseCase: new ReindexNotesUseCase(noteRepository, indexNoteUseCase)
   });
 
   await program.parseAsync(process.argv);
@@ -27,6 +36,11 @@ async function bootstrap(): Promise<void> {
 bootstrap().catch((error: unknown) => {
   if (error instanceof AppError) {
     console.error(`Error [${error.code}]: ${error.message}`);
+    process.exit(1);
+  }
+
+  if (error instanceof Error) {
+    console.error(`Error: ${error.message}`);
     process.exit(1);
   }
 
