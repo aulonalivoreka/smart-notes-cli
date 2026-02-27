@@ -1,5 +1,5 @@
 import { CreateNoteInput, Note } from "../../domain/entities/Note";
-import { IndexedChunkInput } from "../../domain/indexing/NoteIndex";
+import { IndexedChunkInput, RetrievedChunk } from "../../domain/indexing/NoteIndex";
 import { NoteIndexRepository } from "../../domain/repositories/NoteIndexRepository";
 import { NoteRepository } from "../../domain/repositories/NoteRepository";
 import { SqliteDb } from "../db/sqlite";
@@ -14,6 +14,16 @@ interface NoteRow {
 
 interface ChunkCountRow {
   count: number;
+}
+
+interface SearchRow {
+  note_id: number;
+  note_title: string;
+  chunk_id: number;
+  chunk_index: number;
+  chunk_text: string;
+  model: string;
+  embedding: string;
 }
 
 export class SqliteNoteRepository implements NoteRepository, NoteIndexRepository {
@@ -134,6 +144,49 @@ export class SqliteNoteRepository implements NoteRepository, NoteIndexRepository
     return row?.count ?? 0;
   }
 
+  async searchSimilarChunks(input: {
+    queryEmbedding: number[];
+    topK: number;
+    modelName: string;
+  }): Promise<RetrievedChunk[]> {
+    const rows = await this.db.all<SearchRow[]>(
+      `SELECT
+         nc.note_id,
+         n.title as note_title,
+         nc.id as chunk_id,
+         nc.chunk_index,
+         nc.chunk_text,
+         ce.model,
+         ce.embedding
+       FROM note_chunks nc
+       INNER JOIN notes n ON n.id = nc.note_id
+       INNER JOIN chunk_embeddings ce ON ce.chunk_id = nc.id
+       WHERE ce.model = ?`,
+      input.modelName
+    );
+
+    const scored = rows
+      .map((row) => {
+        const chunkEmbedding = this.parseEmbedding(row.embedding);
+        const score = cosineSimilarity(input.queryEmbedding, chunkEmbedding);
+
+        return {
+          noteId: row.note_id,
+          noteTitle: row.note_title,
+          chunkId: row.chunk_id,
+          chunkIndex: row.chunk_index,
+          chunkText: row.chunk_text,
+          embeddingModel: row.model,
+          score
+        };
+      })
+      .filter((item) => Number.isFinite(item.score))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, input.topK);
+
+    return scored;
+  }
+
   private toDomain(row: NoteRow): Note {
     return {
       id: row.id,
@@ -143,4 +196,42 @@ export class SqliteNoteRepository implements NoteRepository, NoteIndexRepository
       updatedAt: row.updated_at
     };
   }
+
+  private parseEmbedding(raw: string): number[] {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value));
+  }
+}
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  if (a.length === 0 || b.length === 0 || a.length !== b.length) {
+    return -1;
+  }
+
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+
+  if (normA === 0 || normB === 0) {
+    return -1;
+  }
+
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 }

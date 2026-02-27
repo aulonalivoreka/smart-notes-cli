@@ -1,4 +1,5 @@
 import { Note } from "../../domain/entities/Note";
+import { RetrievedChunk } from "../../domain/indexing/NoteIndex";
 
 export function printNoteList(notes: Note[]): void {
   if (notes.length === 0) {
@@ -17,4 +18,22 @@ export function printNoteDetail(note: Note): void {
   console.log(`Created: ${new Date(note.createdAt).toLocaleString()}`);
   console.log("---");
   console.log(note.content);
+}
+
+export function printSearchResults(query: string, matches: RetrievedChunk[]): void {
+  console.log(`Query: ${query}`);
+
+  if (matches.length === 0) {
+    console.log("No indexed chunks found. Add/reindex notes first.");
+    return;
+  }
+
+  for (const match of matches) {
+    const preview =
+      match.chunkText.length > 180 ? `${match.chunkText.slice(0, 177)}...` : match.chunkText;
+    console.log(
+      `[score=${match.score.toFixed(4)}] note#${match.noteId} (${match.noteTitle}) chunk#${match.chunkIndex}`
+    );
+    console.log(`  ${preview}`);
+  }
 }

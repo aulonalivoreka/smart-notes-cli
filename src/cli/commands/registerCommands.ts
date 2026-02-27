@@ -3,8 +3,9 @@ import { AddNoteUseCase } from "../../app/usecases/AddNoteUseCase";
 import { DeleteNoteUseCase } from "../../app/usecases/DeleteNoteUseCase";
 import { ListNotesUseCase } from "../../app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "../../app/usecases/ReindexNotesUseCase";
+import { SearchNotesUseCase } from "../../app/usecases/SearchNotesUseCase";
 import { ViewNoteUseCase } from "../../app/usecases/ViewNoteUseCase";
-import { printNoteDetail, printNoteList } from "../ui/print";
+import { printNoteDetail, printNoteList, printSearchResults } from "../ui/print";
 
 export interface CliDeps {
   addNoteUseCase: AddNoteUseCase;
@@ -12,6 +13,7 @@ export interface CliDeps {
   viewNoteUseCase: ViewNoteUseCase;
   deleteNoteUseCase: DeleteNoteUseCase;
   reindexNotesUseCase: ReindexNotesUseCase;
+  searchNotesUseCase: SearchNotesUseCase;
 }
 
 export function buildProgram(deps: CliDeps): Command {
@@ -88,7 +90,26 @@ export function buildProgram(deps: CliDeps): Command {
       console.log(`Reindexed ${result.notesIndexed} note(s), ${result.chunksIndexed} chunk(s)`);
     });
 
+  program
+    .command("search")
+    .description("Semantic search over indexed note chunks")
+    .argument("<query>", "Natural language query")
+    .option("-k, --top-k <number>", "How many results to return", "5")
+    .action(async (query: string, opts: { topK: string }) => {
+      const topK = parsePositiveInt(opts.topK, "top-k");
+      const result = await deps.searchNotesUseCase.execute({ query, topK });
+      printSearchResults(result.query, result.matches);
+    });
+
   return program;
+}
+
+function parsePositiveInt(raw: string, label: string): number {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`Invalid ${label}: ${raw}`);
+  }
+  return value;
 }
 
 function parseNoteId(raw: string): number {

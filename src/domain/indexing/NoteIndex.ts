@@ -22,3 +22,13 @@ export interface ChunkEmbedding {
   model: string;
   createdAt: string;
 }
+
+export interface RetrievedChunk {
+  noteId: number;
+  noteTitle: string;
+  chunkId: number;
+  chunkIndex: number;
+  chunkText: string;
+  embeddingModel: string;
+  score: number;
+}

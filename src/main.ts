@@ -3,6 +3,7 @@ import { DeleteNoteUseCase } from "./app/usecases/DeleteNoteUseCase";
 import { IndexNoteUseCase } from "./app/usecases/IndexNoteUseCase";
 import { ListNotesUseCase } from "./app/usecases/ListNotesUseCase";
 import { ReindexNotesUseCase } from "./app/usecases/ReindexNotesUseCase";
+import { SearchNotesUseCase } from "./app/usecases/SearchNotesUseCase";
 import { ViewNoteUseCase } from "./app/usecases/ViewNoteUseCase";
 import { buildProgram } from "./cli/commands/registerCommands";
 import { openDatabase } from "./infra/db/sqlite";
@@ -27,7 +28,8 @@ async function bootstrap(): Promise<void> {
     listNotesUseCase: new ListNotesUseCase(noteRepository),
     viewNoteUseCase: new ViewNoteUseCase(noteRepository),
     deleteNoteUseCase: new DeleteNoteUseCase(noteRepository),
-    reindexNotesUseCase: new ReindexNotesUseCase(noteRepository, indexNoteUseCase)
+    reindexNotesUseCase: new ReindexNotesUseCase(noteRepository, indexNoteUseCase),
+    searchNotesUseCase: new SearchNotesUseCase(embeddingService, noteRepository)
   });
 
   await program.parseAsync(process.argv);
